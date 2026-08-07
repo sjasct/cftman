@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Activity, AlertTriangle, ArrowLeft, ArrowUpRight, Check, ChevronRight, CircleStop,
-  Cloud, CloudCog, Copy, Download, Gauge, Laptop, Link2, LoaderCircle, Menu, MoreHorizontal,
-  Network, Play, Plus, RefreshCw, Search, Server, Settings, ShieldCheck, SquareTerminal,
+  Cloud, CloudCog, Copy, Download, Link2, LoaderCircle, Menu, MoreHorizontal,
+  Network, Play, Plus, RefreshCw, Search, Settings, ShieldCheck, SquareTerminal,
   Trash2, Unplug, X, Zap
 } from 'lucide-react'
 import type {
@@ -69,8 +69,8 @@ function App() {
           <div className="topbar-title">
             <button className="mobile-menu" aria-label="Open navigation"><Menu size={19} /></button>
             <div>
-              <span className="eyebrow">LOCAL CONNECTORS</span>
-              <h1>{view === 'available' ? 'Available tunnels' : view === 'settings' ? 'Settings' : view === 'activity' ? 'Activity' : 'Your tunnels'}</h1>
+              <h1>{view === 'available' ? 'Available tunnels' : view === 'settings' ? 'Settings' : view === 'activity' ? 'Activity' : 'Tunnels'}</h1>
+              <p>{view === 'available' ? 'Cloud-managed tunnels not yet attached to this machine' : view === 'settings' ? 'Application and Cloudflare account configuration' : view === 'activity' ? 'Current connector state on this machine' : 'Cloudflare Tunnel connectors on this machine'}</p>
             </div>
           </div>
           <div className="top-actions">
@@ -88,7 +88,6 @@ function App() {
           <ActivityView tunnels={attached} onSelect={setSelected} />
         ) : (
           <>
-            {view === 'tunnels' && <Overview tunnels={attached} install={data.install} />}
             <section className="content-section">
               <div className="section-toolbar">
                 <div>
@@ -126,37 +125,21 @@ function BrandMark() {
 
 function Sidebar({ view, onView, attached, available }: { view: View; onView: (view: View) => void; attached: number; available: number }) {
   const items: Array<{ id: View; label: string; icon: typeof Cloud; count?: number }> = [
-    { id: 'tunnels', label: 'My tunnels', icon: Network, count: attached },
+    { id: 'tunnels', label: 'Tunnels', icon: Network, count: attached },
     { id: 'available', label: 'Available', icon: CloudCog, count: available },
     { id: 'activity', label: 'Activity', icon: Activity },
     { id: 'settings', label: 'Settings', icon: Settings }
   ]
   return <aside className="sidebar">
-    <div className="brand"><BrandMark /><div><strong>Tunnel Manager</strong><span>Cloudflare local control</span></div></div>
+    <div className="brand"><BrandMark /><div><strong>Cloudflare Tunnels</strong><span>Local manager</span></div></div>
     <nav>
-      <span className="nav-label">WORKSPACE</span>
       {items.map((item) => <button key={item.id} className={view === item.id ? 'active' : ''} onClick={() => onView(item.id)}><item.icon size={18} /><span>{item.label}</span>{item.count !== undefined && <b>{item.count}</b>}</button>)}
     </nav>
     <div className="sidebar-foot">
-      <div className="security-note"><ShieldCheck size={17} /><div><strong>Local-first</strong><span>Secrets stay encrypted on this machine.</span></div></div>
-      <span className="version">v0.1.0 · Personal build</span>
+      <div className="connection-label"><i /><span>Cloudflare API connected</span></div>
+      <span className="version">v0.1.0</span>
     </div>
   </aside>
-}
-
-function Overview({ tunnels, install }: { tunnels: TunnelSummary[]; install: CloudflaredInstall }) {
-  const running = tunnels.filter((tunnel) => tunnel.localState === 'running').length
-  const healthy = tunnels.filter((tunnel) => tunnel.remoteState === 'healthy').length
-  const replicas = tunnels.reduce((sum, tunnel) => sum + tunnel.connectorCount, 0)
-  return <section className="overview-grid">
-    <div className="hero-card">
-      <div><span className="card-kicker"><Zap size={14} /> CONNECTOR OVERVIEW</span><h2>{running ? `${running} tunnel${running === 1 ? '' : 's'} serving traffic` : 'Everything is quiet'}</h2><p>{running ? 'Your local services are connected to Cloudflare’s edge.' : 'Start a tunnel when you are ready to expose a local service.'}</p></div>
-      <div className="hero-orbit"><div className="orbit-ring"><Cloud size={34} /><span className={running ? 'pulse-dot' : 'idle-dot'} /></div></div>
-    </div>
-    <div className="metric-card"><div className="metric-icon orange"><Gauge size={19} /></div><div><span>Healthy</span><strong>{healthy}<small> / {tunnels.length}</small></strong></div></div>
-    <div className="metric-card"><div className="metric-icon green"><Laptop size={19} /></div><div><span>Connectors</span><strong>{replicas}</strong></div></div>
-    <div className="metric-card version-card"><div className="metric-icon blue"><SquareTerminal size={19} /></div><div><span>cloudflared</span><strong className="mono">{install.version ?? 'Not found'}</strong></div><Check size={16} className="check" /></div>
-  </section>
 }
 
 function TunnelRow({ tunnel, onOpen, onAction }: { tunnel: TunnelSummary; onOpen: () => void; onAction: (action: () => Promise<void>) => void }) {
@@ -218,10 +201,10 @@ function Onboarding({ install, initialError, onComplete }: { install?: Cloudflar
   return <div className="onboarding"><div className="onboard-card">
     <div className="onboard-brand"><BrandMark /><span>Cloudflare Tunnel Manager</span></div>
     <div className="stepper"><span className={step >= 1 ? 'active' : ''}>1</span><i /><span className={step >= 2 ? 'active' : ''}>2</span><i /><span className={step >= 3 ? 'active' : ''}>3</span></div>
-    {step === 1 && <div className="onboard-content"><span className="eyebrow">WELCOME</span><h1>Your tunnels, close at hand.</h1><p>Run Cloudflare connectors from a quiet desktop app. Start them individually, inspect health, and carry them to a new machine without juggling config files.</p><div className="feature-list"><div><ShieldCheck /><span><strong>Encrypted locally</strong>Your API token stays in the OS credential store.</span></div><div><Laptop /><span><strong>Native controls</strong>Tray access and login startup on macOS and Windows.</span></div><div><Network /><span><strong>Cloud-managed</strong>Your Cloudflare account stays the source of truth.</span></div></div><button className="primary-button wide" onClick={() => setStep(2)}>Get started <ChevronRight size={17} /></button></div>}
+    {step === 1 && <div className="onboard-content"><h1>Set up Tunnel Manager</h1><p>Connect your Cloudflare account and select the local cloudflared executable. You can then attach, start, and stop tunnels from this machine.</p><button className="primary-button wide" onClick={() => setStep(2)}>Continue <ChevronRight size={17} /></button></div>}
     {step === 2 && <div className="onboard-content"><button className="text-button back" onClick={() => setStep(1)}><ArrowLeft size={15} /> Back</button><span className="eyebrow">LOCAL RUNTIME</span><h2>Find cloudflared</h2><p>The app uses your existing installation. It will never replace or update it.</p><div className={`detected-box ${detected?.found ? 'success' : 'missing'}`}><SquareTerminal size={23} /><div><strong>{detected?.found ? 'cloudflared detected' : 'cloudflared not found'}</strong><span className="mono">{detected?.path ?? 'Choose the executable manually'}</span>{detected?.version && <b>v{detected.version}</b>}</div>{detected?.found && <Check size={18} />}</div><button className="secondary-button wide" onClick={() => void choose()}>Choose another executable</button><button className="primary-button wide" disabled={!detected?.found} onClick={() => setStep(3)}>Continue <ChevronRight size={17} /></button></div>}
     {step === 3 && <div className="onboard-content"><button className="text-button back" onClick={() => setStep(2)}><ArrowLeft size={15} /> Back</button><span className="eyebrow">CLOUDFLARE ACCESS</span><h2>Connect your account</h2><p>Use a token scoped to Tunnel Write, Zone Read, and DNS Write.</p>{error && <div className="inline-error"><AlertTriangle size={16} />{error}</div>}<label className="field"><span>Account ID</span><input value={form.accountId} onChange={(e) => setForm({ ...form, accountId: e.target.value })} placeholder="32-character account ID" /></label><label className="field"><span>API token</span><input type="password" value={form.apiToken} onChange={(e) => setForm({ ...form, apiToken: e.target.value })} placeholder="Paste your least-privilege token" /></label><label className="check-row"><input type="checkbox" checked={form.launchAtLogin} onChange={(e) => setForm({ ...form, launchAtLogin: e.target.checked })} /><span><strong>Launch at login</strong><small>Only tunnels marked Auto-start will run.</small></span></label><button className="primary-button wide" disabled={busy || !form.accountId || !form.apiToken} onClick={() => void submit()}>{busy ? <LoaderCircle className="spin" size={17} /> : <ShieldCheck size={17} />} Verify and connect</button>{busy && progress && <div className="setup-progress"><span><LoaderCircle className="spin" size={13} />{progress.message}</span><small>Network requests time out after 15 seconds.</small></div>}<button className="diagnostic-link" onClick={async () => { const log = await api.getNetworkLog(); await navigator.clipboard.writeText(log.content || 'No network requests logged yet.'); setLogNotice(`Copied ${log.path}`) }}><SquareTerminal size={14} /> Copy network diagnostics</button>{logNotice && <span className="log-notice">{logNotice}</span>}</div>}
-  </div><div className="onboard-side"><div className="side-cloud"><Cloud size={70} /><span className="route-line one" /><span className="route-line two" /><div className="service-node first"><Server size={20} /></div><div className="service-node second"><Laptop size={20} /></div></div><blockquote>“The right local tool should feel like a switchboard, not another control plane.”</blockquote></div></div>
+  </div></div>
 }
 
 function CreateTunnelModal({ zones, onClose, onCreated }: { zones: string[]; onClose: () => void; onCreated: () => void }) {
