@@ -88,6 +88,35 @@ describe('CloudflareClient API operations', () => {
     expect(calls.at(-1)?.body).toContain('cfargotunnel.com')
   })
 
+  it('sends per-route origin request overrides in tunnel configuration', async () => {
+    let configurationBody = ''
+    const fetcher = vi.fn(async (urlValue: string | URL | Request, init?: RequestInit) => {
+      const url = String(urlValue)
+      if (url.includes('/dns_records?')) return response([])
+      if (url.endsWith('/cfd_tunnel')) return response({ id: '11111111-1111-4111-8111-111111111111', name: 'studio', config_src: 'cloudflare', status: 'inactive' })
+      if (url.endsWith('/configurations')) {
+        configurationBody = init?.body as string
+        return response({ config: { ingress: [] }, version: 1 })
+      }
+      if (url.endsWith('/dns_records')) return response({ id: 'record-1', name: 'studio.example.com', type: 'CNAME' })
+      throw new Error(`Unexpected request ${url}`)
+    }) as unknown as typeof fetch
+    const client = new CloudflareClient('account', 'token', fetcher)
+    await client.createTunnel({
+      name: 'studio',
+      rules: [{
+        hostname: 'studio.example.com',
+        service: 'http://localhost:3000',
+        originRequest: { httpHostHeader: 'localhost:3000' }
+      }],
+      zones: [{ id: 'zone-1', name: 'example.com', status: 'active' }]
+    })
+
+    expect(JSON.parse(configurationBody).config.ingress[0].originRequest).toEqual({
+      httpHostHeader: 'localhost:3000'
+    })
+  })
+
   it('does not mutate when a hostname already has DNS', async () => {
     const fetcher = vi.fn(async () => response([{ id: 'existing', type: 'A', name: 'studio.example.com', content: '192.0.2.1' }])) as unknown as typeof fetch
     const client = new CloudflareClient('account', 'token', fetcher)

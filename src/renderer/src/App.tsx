@@ -18,6 +18,31 @@ function messageOf(error: unknown): string {
   return raw.replace(/^Error invoking remote method '[^']+': Error: /, '')
 }
 
+function localServiceHost(service: string): string {
+  try {
+    const url = new URL(service)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.host : ''
+  } catch {
+    return ''
+  }
+}
+
+function hostHeaderOf(rule: IngressRule): string {
+  return typeof rule.originRequest?.httpHostHeader === 'string' ? rule.originRequest.httpHostHeader : ''
+}
+
+function withHostHeader(rule: IngressRule, httpHostHeader: string): IngressRule {
+  const originRequest = { ...rule.originRequest }
+  if (httpHostHeader) originRequest.httpHostHeader = httpHostHeader
+  else delete originRequest.httpHostHeader
+  return Object.keys(originRequest).length ? { ...rule, originRequest } : { ...rule, originRequest: undefined }
+}
+
+function routeForService(service = 'http://localhost:3000'): IngressRule {
+  const host = localServiceHost(service)
+  return withHostHeader({ hostname: '', service }, host)
+}
+
 function App() {
   const [data, setData] = useState<BootstrapData | null>(null)
   const [loading, setLoading] = useState(true)
@@ -209,12 +234,22 @@ function Onboarding({ install, initialError, onComplete }: { install?: Cloudflar
 
 function CreateTunnelModal({ zones, onClose, onCreated }: { zones: string[]; onClose: () => void; onCreated: () => void }) {
   const [name, setName] = useState('')
-  const [rules, setRules] = useState<IngressRule[]>([{ hostname: '', service: 'http://localhost:3000' }])
+  const [rules, setRules] = useState<IngressRule[]>([routeForService()])
   const [start, setStart] = useState(true)
   const [autoStart, setAutoStart] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const updateRule = (index: number, patch: Partial<IngressRule>) => setRules(rules.map((rule, current) => current === index ? { ...rule, ...patch } : rule))
+  const updateService = (index: number, service: string) => setRules(rules.map((rule, current) => {
+    if (current !== index) return rule
+    const previousDefaultHost = localServiceHost(rule.service)
+    const currentHostHeader = hostHeaderOf(rule)
+    const nextDefaultHost = localServiceHost(service)
+    const nextRule = { ...rule, service }
+    return currentHostHeader && currentHostHeader !== previousDefaultHost
+      ? nextRule
+      : withHostHeader(nextRule, nextDefaultHost)
+  }))
   const submit = async () => {
     setBusy(true); setError('')
     try { await api.createTunnel({ name, rules: rules as Required<Pick<IngressRule, 'hostname' | 'service'>>[], startAfterCreate: start, autoStart }); onCreated() }
@@ -223,8 +258,8 @@ function CreateTunnelModal({ zones, onClose, onCreated }: { zones: string[]; onC
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><div className="modal create-modal"><div className="modal-header"><div><span className="eyebrow">NEW CONNECTOR</span><h2>Create a tunnel</h2><p>Publish one or more services through Cloudflare.</p></div><button className="icon-button" onClick={onClose}><X size={18} /></button></div><div className="modal-body">
     {error && <div className="inline-error"><AlertTriangle size={16} />{error}</div>}
     <label className="field"><span>Tunnel name</span><input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. studio-services" /></label>
-    <div className="form-section"><div className="form-section-title"><div><strong>Public hostnames</strong><span>Each hostname maps to a service on this machine.</span></div><button className="text-button" onClick={() => setRules([...rules, { hostname: '', service: 'http://localhost:3000' }])}><Plus size={15} /> Add route</button></div>
-      {rules.map((rule, index) => <div className="route-editor" key={index}><span className="route-number">{index + 1}</span><label className="field"><span>Hostname</span><input value={rule.hostname ?? ''} onChange={(e) => updateRule(index, { hostname: e.target.value })} placeholder={zones[0] ? `app.${zones[0]}` : 'app.example.com'} /></label><span className="route-arrow">→</span><label className="field"><span>Local service</span><input className="mono" value={rule.service} onChange={(e) => updateRule(index, { service: e.target.value })} placeholder="http://localhost:3000" /></label>{rules.length > 1 && <button className="remove-route" onClick={() => setRules(rules.filter((_, current) => current !== index))}><X size={16} /></button>}</div>)}
+    <div className="form-section"><div className="form-section-title"><div><strong>Public hostnames</strong><span>Each hostname maps to a service on this machine.</span></div><button className="text-button" onClick={() => setRules([...rules, routeForService()])}><Plus size={15} /> Add route</button></div>
+      {rules.map((rule, index) => <div className="route-editor" key={index}><span className="route-number">{index + 1}</span><label className="field"><span>Hostname</span><input value={rule.hostname ?? ''} onChange={(e) => updateRule(index, { hostname: e.target.value })} placeholder={zones[0] ? `app.${zones[0]}` : 'app.example.com'} /></label><span className="route-arrow">→</span><label className="field"><span>Local service</span><input className="mono" value={rule.service} onChange={(e) => updateService(index, e.target.value)} placeholder="http://localhost:3000" /></label><label className="field host-header-field"><span>Host header</span><input className="mono" value={hostHeaderOf(rule)} onChange={(e) => updateRule(index, withHostHeader(rule, e.target.value))} placeholder={localServiceHost(rule.service) || 'localhost:3000'} /></label>{rules.length > 1 && <button className="remove-route" onClick={() => setRules(rules.filter((_, current) => current !== index))}><X size={16} /></button>}</div>)}
     </div>
     <div className="option-stack"><label className="check-row"><input type="checkbox" checked={start} onChange={(e) => setStart(e.target.checked)} /><span><strong>Start after creation</strong><small>Launch the connector as soon as DNS and configuration are ready.</small></span></label><label className="check-row"><input type="checkbox" checked={autoStart} onChange={(e) => setAutoStart(e.target.checked)} /><span><strong>Auto-start at login</strong><small>Starts when the tray app launches at user login.</small></span></label></div>
   </div><div className="modal-footer"><button className="secondary-button" onClick={onClose}>Cancel</button><button className="primary-button" disabled={busy || !name || rules.some((rule) => !rule.hostname || !rule.service)} onClick={() => void submit()}>{busy ? <LoaderCircle className="spin" size={17} /> : <Plus size={17} />} Create tunnel</button></div></div></div>
@@ -232,21 +267,42 @@ function CreateTunnelModal({ zones, onClose, onCreated }: { zones: string[]; onC
 
 function TunnelDrawer({ tunnel, onClose, onChanged }: { tunnel: TunnelSummary; onClose: () => void; onChanged: () => Promise<void> }) {
   const [config, setConfig] = useState<TunnelConfiguration | null>(null)
+  const [draftRules, setDraftRules] = useState<IngressRule[]>([])
   const [logs, setLogs] = useState<LogEntry[]>([])
   const [error, setError] = useState('')
   const [tab, setTab] = useState<'routes' | 'logs'>('routes')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    if (tunnel.attached || tunnel.configSource === 'cloudflare') void api.getConfiguration(tunnel.id).then(setConfig).catch((caught) => setError(messageOf(caught)))
+    if (tunnel.attached || tunnel.configSource === 'cloudflare') void api.getConfiguration(tunnel.id).then((value) => {
+      setConfig(value)
+      setDraftRules(value.ingress.filter((rule) => rule.hostname))
+    }).catch((caught) => setError(messageOf(caught)))
     void api.getLogs(tunnel.id).then(setLogs)
     return api.onLog((entry) => { if (entry.tunnelId === tunnel.id) setLogs((current) => [...current.slice(-999), entry]) })
   }, [tunnel.id])
   const action = async () => { setBusy(true); setError(''); try { if (!tunnel.attached) await api.attach(tunnel.id); else if (tunnel.localState === 'running') await api.stop(tunnel.id); else await api.start(tunnel.id); await onChanged() } catch (caught) { setError(messageOf(caught)) } finally { setBusy(false) } }
+  const updateDraftHostHeader = (index: number, httpHostHeader: string) => setDraftRules(draftRules.map((rule, current) => current === index ? withHostHeader(rule, httpHostHeader) : rule))
+  const routesChanged = config ? JSON.stringify(draftRules) !== JSON.stringify(config.ingress.filter((rule) => rule.hostname)) : false
+  const saveRoutes = async () => {
+    if (!config) return
+    setBusy(true); setError('')
+    try {
+      const updated = await api.updateConfiguration({
+        tunnelId: tunnel.id,
+        rules: draftRules as Required<Pick<IngressRule, 'hostname' | 'service'>>[],
+        previousVersion: config.version
+      })
+      setConfig(updated)
+      setDraftRules(updated.ingress.filter((rule) => rule.hostname))
+      await onChanged()
+    } catch (caught) { setError(messageOf(caught)) }
+    finally { setBusy(false) }
+  }
   return <div className="drawer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><aside className="drawer"><div className="drawer-head"><button className="icon-button" onClick={onClose}><X size={18} /></button><div className="drawer-title"><div className={`tunnel-glyph ${tunnel.localState === 'running' ? 'live' : ''}`}><Link2 size={20} /></div><div><span className="eyebrow">TUNNEL DETAILS</span><h2>{tunnel.name}</h2></div></div><button className="more-button"><MoreHorizontal size={19} /></button></div>
     <div className="drawer-body">{error && <div className="inline-error"><AlertTriangle size={16} />{error}</div>}<div className="detail-status"><div><span>Cloudflare</span><StatusPill value={tunnel.remoteState} /></div><div><span>Local process</span><strong className="local-state"><i className={`state-dot ${tunnel.localState}`} />{tunnel.localState}</strong></div><div><span>Connectors</span><strong>{tunnel.connectorCount}</strong></div></div>
       {tunnel.connectorCount > 0 && tunnel.localState !== 'running' && <div className="replica-note"><AlertTriangle size={17} /><div><strong>This tunnel has another active connector</strong><span>Starting it here creates a replica. Cloudflare may route traffic to either machine.</span></div></div>}
       <div className="tabs"><button className={tab === 'routes' ? 'active' : ''} onClick={() => setTab('routes')}>Routes</button><button className={tab === 'logs' ? 'active' : ''} onClick={() => setTab('logs')}>Session logs <b>{logs.length}</b></button></div>
-      {tab === 'routes' ? <div className="routes-list">{config ? config.ingress.filter((rule) => rule.hostname).map((rule, index) => <div className="route-card" key={`${rule.hostname}-${index}`}><div className="route-icon"><ArrowUpRight size={18} /></div><div><strong>{rule.hostname}</strong><span className="mono">{rule.service}</span>{rule.path && <small>Path: {rule.path}</small>}</div></div>) : <div className="loading-line"><LoaderCircle className="spin" size={18} /> Loading configuration…</div>}{config && !config.ingress.some((rule) => rule.hostname) && <p className="muted">No public hostnames configured.</p>}</div> : <LogViewer logs={logs} />}
+      {tab === 'routes' ? <div className="routes-list">{config ? draftRules.map((rule, index) => <div className="route-card editable" key={`${rule.hostname}-${index}`}><div className="route-icon"><ArrowUpRight size={18} /></div><div><strong>{rule.hostname}</strong><span className="mono">{rule.service}</span>{rule.path && <small>Path: {rule.path}</small>}<label className="field compact-field"><span>Host header</span><input className="mono" value={hostHeaderOf(rule)} onChange={(event) => updateDraftHostHeader(index, event.target.value)} placeholder={localServiceHost(rule.service) || 'localhost:3000'} /></label></div></div>) : <div className="loading-line"><LoaderCircle className="spin" size={18} /> Loading configuration…</div>}{config && !draftRules.length && <p className="muted">No public hostnames configured.</p>}{config && draftRules.length > 0 && <div className="routes-actions"><button className="secondary-button" disabled={!routesChanged || busy} onClick={() => setDraftRules(config.ingress.filter((rule) => rule.hostname))}>Reset</button><button className="primary-button" disabled={!routesChanged || busy} onClick={() => void saveRoutes()}>{busy ? <LoaderCircle className="spin" size={17} /> : <Check size={17} />} Save routes</button></div>}</div> : <LogViewer logs={logs} />}
       <div className="info-grid"><div><span>Tunnel ID</span><code>{tunnel.id}</code><button onClick={() => void navigator.clipboard.writeText(tunnel.id)}><Copy size={14} /></button></div><div><span>Configuration</span><strong>{tunnel.configSource === 'cloudflare' ? 'Cloud-managed' : 'Local'}</strong></div><div><span>Auto-start</span><strong>{tunnel.autoStart ? 'Enabled' : 'Disabled'}</strong></div></div>
     </div><div className="drawer-footer"><button className="danger-text" disabled={!tunnel.attached} onClick={async () => { if (confirm('Detach this tunnel from this machine? Cloudflare resources will not be deleted.')) { await api.detach(tunnel.id); onClose(); await onChanged() } }}><Trash2 size={15} /> Detach</button><button className={tunnel.localState === 'running' ? 'stop-button large' : 'primary-button'} disabled={busy} onClick={() => void action()}>{busy ? <LoaderCircle className="spin" size={17} /> : !tunnel.attached ? <Download size={17} /> : tunnel.localState === 'running' ? <CircleStop size={17} /> : <Play size={17} fill="currentColor" />}{!tunnel.attached ? 'Attach here' : tunnel.localState === 'running' ? 'Stop connector' : 'Start connector'}</button></div>
   </aside></div>
